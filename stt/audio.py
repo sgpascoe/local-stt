@@ -129,6 +129,23 @@ class AudioRecorder:
             # Call the callback in a separate thread to not block audio
             threading.Thread(target=self.on_chunk_ready, args=(audio,), daemon=True).start()
 
+    def peek_buffer(self) -> np.ndarray:
+        """Get a copy of current buffer WITHOUT clearing it. Used for streaming preview."""
+        with self.lock:
+            if not self.frames:
+                return np.array([], dtype=np.float32)
+            
+            audio = np.concatenate(self.frames, axis=0)
+            
+            if audio.ndim > 1:
+                audio = audio.flatten()
+                
+            if self.sample_rate != 16000:
+                num_samples = int(len(audio) * 16000 / self.sample_rate)
+                audio = scipy.signal.resample(audio, num_samples)
+                
+            return audio.astype(np.float32)
+
     def start(self) -> None:
         """Start recording."""
         with self.lock:

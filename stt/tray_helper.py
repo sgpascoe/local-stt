@@ -68,6 +68,13 @@ class TrayHelper:
         
         self.menu.append(Gtk.SeparatorMenuItem())
         
+        # Hotkey Label / Detector
+        self.item_hotkey = Gtk.MenuItem(label="Hotkey: ???")
+        self.item_hotkey.connect("activate", self._on_detect_hotkey)
+        self.menu.append(self.item_hotkey)
+        
+        self.menu.append(Gtk.SeparatorMenuItem())
+        
         item_quit = Gtk.MenuItem(label="Quit")
         item_quit.connect("activate", self._on_quit)
         self.menu.append(item_quit)
@@ -135,6 +142,10 @@ class TrayHelper:
 
     def _on_toggle_recording(self, widget):
         self._on_event("toggle_recording")
+
+    def _on_detect_hotkey(self, widget):
+        self._on_event("detect_hotkey")
+        widget.set_label("Listening...")
         
     def _on_quit(self, widget):
         self._on_event("quit")
@@ -147,6 +158,10 @@ class TrayHelper:
                 if "enabled" in data: self.enabled = data["enabled"]
                 if "recording" in data: self.recording = data["recording"]
                 if "processing" in data: self.processing = data["processing"]
+                
+                if "hotkey_label" in data:
+                    GLib.idle_add(self.item_hotkey.set_label, f"Hotkey: {data['hotkey_label']}")
+
                 if "error" in data: pass # Handle visual error state if needed
                 
                 GLib.idle_add(self._update_ui)

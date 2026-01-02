@@ -27,6 +27,8 @@ from .hotkey import HotkeyManager
 from .injector import TextInjector
 from .tray import TrayManager
 from .indicator import RecordingIndicator
+from pynput import keyboard
+import yaml
 
 BASE_DIR = Path(__file__).parent.parent
 CONFIG_PATH = BASE_DIR / "config.yaml"
@@ -70,6 +72,7 @@ class SttDaemon:
             on_quit=self.quit,
             on_toggle_recording=self.toggle_recording,
             on_toggle_enabled=self._on_toggle_enabled,
+            on_detect_hotkey=self._on_detect_hotkey,
             on_reload=self.reload_config
         )
         
@@ -80,6 +83,7 @@ class SttDaemon:
         self.running = True
         self.recording_state = False
         self.enabled = True
+        self.streaming_stop_event = threading.Event()
         
         # Processing Queue & Worker
         self.queue = queue.Queue()
@@ -155,6 +159,7 @@ class SttDaemon:
         
         # Ensure initial status is correct
         self.tray.update_status(recording=False, processing=False)
+        self.tray.update_hotkey_label(str(self.config.hotkey.keycode))
         
         # Run tray in main thread (blocking)
         try:
@@ -169,6 +174,95 @@ class SttDaemon:
 
         action = "stop" if self.recording_state else "start"
         self._on_hotkey_trigger(action)
+
+    def _on_detect_hotkey(self):
+        """Handle request to detect new hotkey."""
+        self.logger.info("Preparing to detect new hotkey...")
+        self.indicator.show_message("Press any key to set hotkey...", duration=0)
+        # Start detection in a thread to not block the tray call
+        threading.Thread(target=self._wait_for_hotkey, daemon=True).start()
+
+    def _wait_for_hotkey(self):
+        """Wait for a single keypress and update config."""
+        found_event = threading.Event()
+        captured_key = []
+
+        def on_key(key):
+            captured_key.append(key)
+            found_event.set()
+
+        self.hotkey.listen_for_single_press(on_key)
+        
+        # Wait for key press
+        found_event.wait()
+        
+        if not captured_key:
+            self.logger.error("No key captured?")
+            self.hotkey.start()
+            return
+            
+        key = captured_key[0]
+        
+        try:
+            # Resolve key name
+            new_code = None
+            if isinstance(key, keyboard.Key):
+                # enum like Key.f14
+                new_code = key.name.upper()
+            elif hasattr(key, 'char') and key.char:
+                new_code = key.char.lower()
+            elif hasattr(key, 'vk'):
+                new_code = str(key.vk)
+            else:
+                new_code = str(key)
+            
+            if not new_code:
+                new_code = str(key)
+
+            self.logger.info(f"Detected new hotkey: {new_code}")
+            
+            # Feedback
+            self.indicator.show_message(f"Hotkey Set: {new_code}", duration=2.0)
+            
+            # Update Runtime
+            self.hotkey.update_keycode(new_code)
+            self.tray.update_hotkey_label(str(new_code))
+            
+            # Update Config File
+            self._save_hotkey_config(new_code)
+            
+            # Restart main listener safely
+            self.hotkey.set_recording_state(False) # Ensure we don't start immediately
+            time.sleep(0.5) # Extended pause to ensure key release and prevent repeat-trigger
+            self.hotkey.start()
+            
+        except Exception as e:
+            self.logger.error(f"Error setting hotkey: {e}")
+            self.hotkey.start()
+
+    def _save_hotkey_config(self, keycode):
+        try:
+            # Simple YAML update to avoid comment stripping if possible
+            # But standard yaml library strips comments. 
+            # For this user request, we just overwrite.
+            # Ideally we'd use ruamel.yaml but let's stick to standard or simple replace
+            
+            # Read all lines
+            with open(CONFIG_PATH, 'r') as f:
+                lines = f.readlines()
+            
+            with open(CONFIG_PATH, 'w') as f:
+                for line in lines:
+                    if line.strip().startswith("keycode:"):
+                        f.write(f"  keycode: \"{keycode}\"\n")
+                    else:
+                        f.write(line)
+                        
+            # Also update internal config object
+            self.config.hotkey.keycode = keycode
+            
+        except Exception as e:
+            self.logger.error(f"Failed to save config: {e}")
 
     def _on_toggle_enabled(self, enabled: bool):
         """Toggle enabled state."""
@@ -187,26 +281,53 @@ class SttDaemon:
         if action == "start":
             self.logger.info(">>> START RECORDING")
             self.recording_state = True
+            self.hotkey.set_recording_state(True)
             self.tray.update_status(recording=True, processing=False)
             self.indicator.show()  # Show visual indicator
             if self.config.feedback.beep_on_start:
                  print("\a", end="", flush=True)
             self.audio.start()
             
+            # Start streaming preview
+            self.streaming_stop_event.clear()
+            threading.Thread(target=self._streaming_preview_loop, daemon=True).start()
+            
         elif action == "stop":
             self.logger.info("<<< STOP RECORDING")
             self.recording_state = False
+            self.hotkey.set_recording_state(False)
+            self.streaming_stop_event.set()  # Stop preview loop
             self.tray.update_status(recording=False, processing=True)
             self.indicator.hide()  # Hide visual indicator
             if self.config.feedback.beep_on_stop:
                  print("\a", end="", flush=True)
             
             # Stop audio and put in queue
-            # We do this in a distinct thread to not block the hotkey listener 
-            # while waiting for audio.stop logic? 
-            # Actually audio.stop is fast. But putting to queue is fast too.
-            # Let's do it safely.
             threading.Thread(target=self._collect_and_queue).start()
+
+    def _streaming_preview_loop(self):
+        """Periodically transcribe buffer and update dictation overlay."""
+        preview_lock = threading.Lock()
+        
+        while not self.streaming_stop_event.wait(timeout=0.4):
+            # Skip if already transcribing (non-blocking acquire)
+            if not preview_lock.acquire(blocking=False):
+                continue
+            try:
+                audio_data = self.audio.peek_buffer()
+                # Need at least 0.5s of audio for meaningful transcription
+                if len(audio_data) / 16000 > 0.5:
+                    if hasattr(self, 'transcriber') and self.transcriber:
+                        text = self.transcriber.transcribe(audio_data)
+                        if text:
+                            self.indicator.update_dictation(text)
+            except Exception as e:
+                self.logger.debug(f"Streaming preview error: {e}")
+            finally:
+                preview_lock.release()
+        
+        # Clear dictation on stop
+        self.indicator.update_dictation("")
 
     def _collect_and_queue(self):
         try:

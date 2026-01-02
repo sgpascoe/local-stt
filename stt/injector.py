@@ -67,10 +67,32 @@ class TextInjector:
         subprocess.run(cmd, check=True)
 
     def _inject_xdotool(self, text: str) -> None:
-        # xdotool sometimes struggles with direct unicode, but 'type' usually works
-        # --clearmodifiers prevents stuck keys (like Control) from interfering
-        cmd = ["xdotool", "type", "--clearmodifiers"]
+        if not text:
+            return
+
+        # If user explicitly set a non-zero delay, use it for everything
         if self.char_delay_ms > 0:
-            cmd.extend(["--delay", str(self.char_delay_ms)])
-        cmd.append(text)
-        subprocess.run(cmd, check=True)
+            cmd = ["xdotool", "type", "--clearmodifiers", "--delay", str(self.char_delay_ms), text]
+            subprocess.run(cmd, check=True)
+            return
+
+        # Implement the "rhythmic" injection via xdotool script mode: 
+        # 0ms for characters, 1ms for spaces/newlines.
+        import re
+        tokens = re.split(r'(\s+)', text)
+        
+        # Build lines for xdotool script
+        script_lines = []
+        for token in tokens:
+            if not token:
+                continue
+            is_whitespace = bool(re.match(r'\s+', token))
+            delay = 25 if is_whitespace else 0
+            
+            # Escape " for xdotool argument
+            safe_token = token.replace('"', '\\"')
+            script_lines.append(f'type --clearmodifiers --delay {delay} "{safe_token}"')
+        
+        # Run xdotool in script mode (-)
+        script = "\n".join(script_lines) + "\n"
+        subprocess.run(["xdotool", "-"], input=script.encode(), check=True)

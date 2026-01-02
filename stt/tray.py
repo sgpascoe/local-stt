@@ -13,10 +13,12 @@ class TrayManager:
                  on_quit: Callable[[], None], 
                  on_toggle_recording: Callable[[], None],
                  on_toggle_enabled: Callable[[bool], None],
+                 on_detect_hotkey: Callable[[], None],
                  on_reload: Callable[[], None]):
         self.on_quit = on_quit
         self.on_toggle_recording = on_toggle_recording
         self.on_toggle_enabled = on_toggle_enabled
+        self.on_detect_hotkey = on_detect_hotkey
         self.on_reload = on_reload
         
         self.process = None
@@ -38,6 +40,15 @@ class TrayManager:
     def update_enabled(self, enabled: bool):
         self.enabled = enabled
         self._push_state()
+
+    def update_hotkey_label(self, label: str):
+        if not self.process: return
+        try:
+            msg = json.dumps({"hotkey_label": label}) + "\n"
+            self.process.stdin.write(msg.encode('utf-8'))
+            self.process.stdin.flush()
+        except:
+            pass
 
     def _push_state(self):
         """Send current state to helper process."""
@@ -99,6 +110,8 @@ class TrayManager:
             self.on_toggle_recording()
         elif evt == "toggle_enabled":
             self.on_toggle_enabled(data.get("value", True))
+        elif evt == "detect_hotkey":
+            self.on_detect_hotkey()
 
     def stop(self):
         self.running = False

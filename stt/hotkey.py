@@ -19,6 +19,16 @@ class HotkeyManager:
         if not self.target_key:
              logger.warning(f"Invalid or missing keycode config: {config.keycode}")
 
+    def set_recording_state(self, is_recording: bool):
+        """External sync of recording state."""
+        self.is_recording = is_recording
+
+    def update_keycode(self, keycode: Union[int, str]):
+        """Update the target keycode dynamically."""
+        self.config.keycode = keycode
+        self.target_key = self._resolve_target_key(keycode)
+        logger.info(f"Hotkey updated to: {keycode}")
+
     def _resolve_target_key(self, code: Union[int, str, None]):
         if code is None:
             return None
@@ -37,16 +47,27 @@ class HotkeyManager:
         if isinstance(code, int):
             return code
             
+        # Handle string digits (e.g. from config file)
+        if isinstance(code, str) and code.isdigit():
+            try:
+                return int(code)
+            except ValueError:
+                pass
+            
         return None
 
     def start(self) -> None:
         """Start global keyboard listener."""
         logger.info(f"Starting hotkey listener for {self.config.keycode}...")
-        self.listener = keyboard.Listener(
-            on_press=self._on_press,
-            on_release=self._on_release
-        )
-        self.listener.start()
+        try:
+            self.listener = keyboard.Listener(
+                on_press=self._on_press,
+                on_release=self._on_release
+            )
+            self.listener.start()
+            logger.info("Hotkey listener started successfully.")
+        except Exception as e:
+            logger.error(f"Failed to start hotkey listener: {e}")
 
     def stop(self) -> None:
         """Stop listener."""
@@ -55,6 +76,8 @@ class HotkeyManager:
             self.listener = None
 
     def _matches(self, key):
+        # logger.debug(f"Checking match: {key} (vk={getattr(key, 'vk', None)}) vs target={self.target_key}")
+        
         # Check special key (e.g. Key.f14)
         if self.target_key == key:
             return True
@@ -101,3 +124,45 @@ class HotkeyManager:
                 else:
                     self.is_recording = True
                     self.on_trigger("start")
+
+    def listen_for_single_press(self, callback: Callable[[Union[keyboard.Key, keyboard.KeyCode]], None]):
+        """
+        Stop current listener (if any), listen for one key press, 
+        call callback with the key, then stop.
+        Caller is responsible for restarting the main listener.
+        """
+        self.stop()
+        
+        def on_press(key):
+            # Ignore modifier keys alone if desired, 
+            # but for now let's accept any key.
+            # We might want to canonicalize key names here.
+            
+            # Stop this temporary listener
+            return False 
+
+        # We need a way to pass the key back. 
+        # pynput listener stop trigger is return False.
+        # But we want to capture the key.
+        
+        captured_key = []
+
+        def on_press_handler(key):
+            captured_key.append(key)
+            return False # Stop listener
+
+        # Run blocking listener for simplicity in this context? 
+        # Or non-blocking?
+        # Since main.py deals with threads, non-blocking is better usually, 
+        # but pynput listener is a thread.
+        
+        # Actually, let's make it simple:
+        # Start a listener that calls the callback and stops itself.
+        
+        def internal_on_press(key):
+            callback(key)
+            return False # Stop listener
+
+        temp_listener = keyboard.Listener(on_press=internal_on_press)
+        temp_listener.start()
+

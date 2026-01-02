@@ -1,7 +1,6 @@
 import logging
-import torch
 import numpy as np
-from transformers import pipeline
+from faster_whisper import WhisperModel
 
 logger = logging.getLogger("stt.transcriber")
 
@@ -10,26 +9,19 @@ class Transcriber:
         self.config = config
         logger.info(f"Loading model: {config.model} on {config.device}...")
         
-        # Determine device for pipeline
-        if config.device == "cuda":
-            device = "cuda:0" 
-        else:
-            device = "cpu"
-            
-        torch_dtype = torch.float16 if config.device == "cuda" else torch.float32
+        device = config.device
+        # Use float16 on CUDA for speed/memory efficiency, float32 on CPU
+        compute_type = "float16" if device == "cuda" else "float32"
 
         try:
-            self.pipe = pipeline(
-                "automatic-speech-recognition",
-                model=config.model, 
-                torch_dtype=torch_dtype,
-                device=device,
-                model_kwargs={"attn_implementation": "sdpa"},
-                chunk_length_s=30, # Necessary for long audio
+            self.model = WhisperModel(
+                config.model, 
+                device=device, 
+                compute_type=compute_type
             )
             logger.info("Model loaded successfully.")
         except Exception as e:
-            logger.error(f"Failed to load transformers pipeline: {e}")
+            logger.error(f"Failed to load faster-whisper model: {e}")
             raise e
 
     def transcribe(self, audio_data):
@@ -40,15 +32,22 @@ class Transcriber:
             return ""
 
         try:
-            # Transformers pipeline handles raw numpy arrays directly
-            # It expects 16kHz audio
-            result = self.pipe(
+            # faster-whisper transcribe accepts numpy array (float32, 16kHz)
+            # Returns a generator of segments
+            segments, info = self.model.transcribe(
                 audio_data, 
-                batch_size=1, 
-                return_timestamps=False,
-                generate_kwargs={"language": self.config.language}
+                beam_size=getattr(self.config, 'beam_size', 5),
+                language=getattr(self.config, 'language', "en"),
+                vad_filter=getattr(self.config, 'vad_filter', True)
             )
-            text = result["text"].strip()
+            
+            # Combine all segments into one string
+            text_segments = [segment.text.strip() for segment in segments]
+            text = " ".join(text_segments).strip()
+            
+            if text:
+                logger.debug(f"Transcribed: '{text}' (Prob: {info.language_probability:.2f})")
+                
             return text
         except Exception as e:
             logger.error(f"Transcription error: {e}")
