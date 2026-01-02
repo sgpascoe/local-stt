@@ -65,9 +65,11 @@ class SttDaemon:
         self.hotkey = HotkeyManager(self.config.hotkey, self._on_hotkey_trigger)
         
         # Tray
+        # Tray
         self.tray = TrayManager(
             on_quit=self.quit,
-            on_toggle=self.toggle_recording,
+            on_toggle_recording=self.toggle_recording,
+            on_toggle_enabled=self._on_toggle_enabled,
             on_reload=self.reload_config
         )
         
@@ -77,6 +79,7 @@ class SttDaemon:
         # State
         self.running = True
         self.recording_state = False
+        self.enabled = True
         
         # Processing Queue & Worker
         self.queue = queue.Queue()
@@ -161,10 +164,26 @@ class SttDaemon:
 
     def toggle_recording(self):
         """Manually toggle recording state."""
+        if not self.enabled and not self.recording_state:
+            return
+
         action = "stop" if self.recording_state else "start"
         self._on_hotkey_trigger(action)
 
+    def _on_toggle_enabled(self, enabled: bool):
+        """Toggle enabled state."""
+        self.enabled = enabled
+        self.logger.info(f"System {'enabled' if enabled else 'disabled'}")
+        self.tray.update_enabled(enabled)
+        
+        # If disabled while recording, stop immediately
+        if not enabled and self.recording_state:
+            self.toggle_recording()
+
     def _on_hotkey_trigger(self, action: str):
+        if not self.enabled:
+            return  # Ignore hotkeys when disabled
+            
         if action == "start":
             self.logger.info(">>> START RECORDING")
             self.recording_state = True

@@ -1,86 +1,111 @@
 import logging
 import threading
+import sys
+import subprocess
+import json
 from typing import Callable
-from PIL import Image, ImageDraw
-import pystray
+from pathlib import Path
 
 logger = logging.getLogger("stt.tray")
 
 class TrayManager:
     def __init__(self, 
                  on_quit: Callable[[], None], 
-                 on_toggle: Callable[[], None],
+                 on_toggle_recording: Callable[[], None],
+                 on_toggle_enabled: Callable[[bool], None],
                  on_reload: Callable[[], None]):
         self.on_quit = on_quit
-        self.on_toggle = on_toggle
+        self.on_toggle_recording = on_toggle_recording
+        self.on_toggle_enabled = on_toggle_enabled
         self.on_reload = on_reload
-        self.icon = None
+        
+        self.process = None
+        self.running = False
+        self.helper_path = Path(__file__).parent / "tray_helper.py"
+        
+        # State
+        self.enabled = True
         self.recording = False
         self.processing = False
-
-    def _create_image(self, color="gray"):
-        """Create a simple circle icon."""
-        width = 64
-        height = 64
-        image = Image.new('RGB', (width, height), (0, 0, 0, 0))
-        dc = ImageDraw.Draw(image)
-        
-        # Draw circle
-        dc.ellipse((8, 8, 56, 56), fill=color)
-        
-        return image
+        self.error = False
 
     def update_status(self, recording: bool, processing: bool, error: bool = False):
-        """Update icon state."""
         self.recording = recording
         self.processing = processing
-        
-        if self.icon:
-            if error:
-                self.icon.icon = self._create_image("red")
-                self.icon.title = "STT: Error/Disabled"
-            elif recording:
-                self.icon.icon = self._create_image("green")
-                self.icon.title = "STT: Listening"
-            elif processing:
-                self.icon.icon = self._create_image("yellow")
-                self.icon.title = "STT: Processing"
-            else:
-                self.icon.icon = self._create_image("gray")
-                self.icon.title = "STT: Idle"
-        
-        logger.debug(f"Tray status updated: rec={recording}, proc={processing}, err={error}")
+        self.error = error
+        self._push_state()
 
-    def _on_clicked(self, icon, item):
-        if str(item) == "Quit":
-            self.on_quit()
-            icon.stop()
-        elif str(item) == "Toggle Recording":
-            self.on_toggle()
-        elif str(item) == "Reload Config":
-            self.on_reload()
+    def update_enabled(self, enabled: bool):
+        self.enabled = enabled
+        self._push_state()
+
+    def _push_state(self):
+        """Send current state to helper process."""
+        if not self.process: return
+        
+        state = {
+            "enabled": self.enabled,
+            "recording": self.recording,
+            "processing": self.processing,
+            "error": self.error
+        }
+        try:
+            msg = json.dumps(state) + "\n"
+            self.process.stdin.write(msg.encode('utf-8'))
+            self.process.stdin.flush()
+        except Exception as e:
+            logger.error(f"Failed to push state to tray: {e}")
 
     def run(self):
-        """Run the system tray icon (blocking)."""
-        logger.info("Starting system tray...")
-        
-        menu = pystray.Menu(
-            pystray.MenuItem("Status: Idle", None, enabled=False),
-            pystray.MenuItem("Toggle Recording", self._on_clicked),
-            pystray.MenuItem("Reload Config", self._on_clicked),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", self._on_clicked)
-        )
+        """Start the helper process and listen for events (blocking-ish)."""
+        logger.info("Starting system tray helper...")
+        try:
+            self.process = subprocess.Popen(
+                ["/usr/bin/python3", str(self.helper_path)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE
+            )
+            self.running = True
+            
+            # Initial state push
+            self._push_state()
+            
+            # Read loop
+            while self.running and self.process.poll() is None:
+                line = self.process.stdout.readline()
+                if not line: break
+                
+                try:
+                    data = json.loads(line.decode('utf-8'))
+                    self._handle_event(data)
+                except json.JSONDecodeError:
+                    pass
+                except Exception as e:
+                    logger.error(f"Error handling tray event: {e}")
+                    
+        except Exception as e:
+            logger.error(f"Failed to run tray helper: {e}")
+        finally:
+            self.stop()
 
-        self.icon = pystray.Icon(
-            "stt_daemon",
-            self._create_image("gray"),
-            "STT Daemon",
-            menu
-        )
+    def _handle_event(self, data):
+        evt = data.get("event")
+        logger.debug(f"Tray event: {evt}")
         
-        self.icon.run()
+        if evt == "quit":
+            self.on_quit()
+        elif evt == "toggle_recording":
+            self.on_toggle_recording()
+        elif evt == "toggle_enabled":
+            self.on_toggle_enabled(data.get("value", True))
 
     def stop(self):
-        if self.icon:
-            self.icon.stop()
+        self.running = False
+        if self.process:
+            try:
+                self.process.terminate()
+                self.process.wait(timeout=2)
+            except:
+                pass
+            self.process = None
