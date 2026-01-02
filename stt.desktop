@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Local STT
+Comment=System-wide Speech-to-Text key listener
+Exec=/usr/bin/python3 -m stt.main
+Path=/home/cove-mint/Cursor-Projects/Local Speech To Text
+Icon=microphone
+Terminal=false
+Categories=Utility;

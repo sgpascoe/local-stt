@@ -1,0 +1,47 @@
+# STT Daemon Configuration
+
+# Hotkey settings
+hotkey:
+  # Keycode for custom mic key (use `evtest` or `xev` to find your keycode)
+  # Common values: 125 = Super_L, 124 = XF86AudioMicMute
+  keycode: null  # Set after determining your mic key code
+  mode: toggle   # toggle (press to start/stop) or push (hold to record)
+
+# Audio settings
+audio:
+  # Device name (partial match, case-insensitive)
+  device: "Scarlett Solo"
+  sample_rate: 16000
+  channels: 1
+
+# Transcription settings
+transcriber:
+  # Model options (accuracy vs speed):
+  #   - "large-v3-turbo" : Best accuracy (5.63% WER), ~2GB VRAM
+  #   - "large-v3"       : High accuracy, slower
+  #   - "medium.en"      : Good accuracy, faster, English-only
+  #   - "distil-large-v3": Fast, ~1GB VRAM
+  model: "deepdml/faster-whisper-large-v3-turbo-ct2"
+  device: "cuda"
+  compute_type: "float16"
+  beam_size: 5
+  vad_filter: true
+  language: "en"
+
+# Text injection settings
+injector:
+  # Backend options: auto, xdotool, wtype, ydotool
+  backend: "auto"
+  # Delay between characters (ms), increase if apps miss characters
+  char_delay_ms: 0
+
+# Feedback settings
+feedback:
+  beep_on_start: true
+  beep_on_stop: true
+  desktop_notifications: true
+
+# Logging settings
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  file: null     # Optional log file path

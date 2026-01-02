@@ -1,0 +1,17 @@
+[Unit]
+Description=Local Speech-To-Text Daemon
+After=network.target sound.target graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m stt.main
+WorkingDirectory=/home/cove-mint/Cursor-Projects/Local Speech To Text
+Environment=PYTHONUNBUFFERED=1
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/home/cove-mint/.Xauthority
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
