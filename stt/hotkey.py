@@ -69,6 +69,11 @@ class HotkeyManager:
         try:
             if self._matches(key):
                 self._handle_trigger(pressed=True)
+            # Enter key stops recording if currently recording
+            elif self.is_recording and key == keyboard.Key.enter:
+                logger.info("Enter key pressed - stopping recording")
+                self.is_recording = False
+                self.on_trigger("stop")
         except Exception as e:
             logger.error(f"Error in key press handler: {e}")
 

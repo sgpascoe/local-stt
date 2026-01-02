@@ -26,6 +26,7 @@ from .transcriber import Transcriber
 from .hotkey import HotkeyManager
 from .injector import TextInjector
 from .tray import TrayManager
+from .indicator import RecordingIndicator
 
 BASE_DIR = Path(__file__).parent.parent
 CONFIG_PATH = BASE_DIR / "config.yaml"
@@ -48,7 +49,8 @@ class SttDaemon:
             self.config.audio.channels,
             on_chunk_ready=self._on_audio_chunk,
             silence_threshold=vad.silence_threshold if vad else 0.01,
-            silence_duration=vad.silence_duration if vad else 0.7
+            silence_duration=vad.silence_duration if vad else 0.7,
+            max_chunk_duration=vad.max_chunk_duration if vad else 3.0
         )
         # Transcriber - Will be initialized in worker thread
         self.transcriber = None
@@ -68,6 +70,9 @@ class SttDaemon:
             on_toggle=self.toggle_recording,
             on_reload=self.reload_config
         )
+        
+        # Visual recording indicator
+        self.indicator = RecordingIndicator()
         
         # State
         self.running = True
@@ -118,8 +123,19 @@ class SttDaemon:
             text = self.transcriber.transcribe(audio_buffer)
             
             if text:
+                # Hallucination Filter: Whisper Tiny/Large sometimes outputs 'you' or 'you.' 
+                # for noise/silence on short clips.
+                # segments = self.audio.frames # Not really accessible like this, but we can check duration
+                clean_text = text.lower().strip(" .?!")
+                if clean_text == "you" and len(audio_buffer) / self.config.audio.sample_rate < 1.0:
+                    self.logger.info("Hallucination filtered: 'you'")
+                    self.tray.update_status(recording=self.recording_state, processing=False)
+                    return # Use return instead of continue to exit this function
+
                 self.logger.info(f"Injecting: '{text}'")
+                self.tray.update_status(recording=self.recording_state, processing=True)
                 self.injector.inject(text + " ")
+                self.tray.update_status(recording=self.recording_state, processing=False)
             
         except Exception as e:
             self.logger.error(f"Error processing audio: {e}")
@@ -153,6 +169,7 @@ class SttDaemon:
             self.logger.info(">>> START RECORDING")
             self.recording_state = True
             self.tray.update_status(recording=True, processing=False)
+            self.indicator.show()  # Show visual indicator
             if self.config.feedback.beep_on_start:
                  print("\a", end="", flush=True)
             self.audio.start()
@@ -161,6 +178,7 @@ class SttDaemon:
             self.logger.info("<<< STOP RECORDING")
             self.recording_state = False
             self.tray.update_status(recording=False, processing=True)
+            self.indicator.hide()  # Hide visual indicator
             if self.config.feedback.beep_on_stop:
                  print("\a", end="", flush=True)
             

@@ -18,7 +18,8 @@ class AudioRecorder:
         channels: int = 1,
         on_chunk_ready: Optional[Callable[[np.ndarray], None]] = None,
         silence_threshold: float = 0.01,
-        silence_duration: float = 0.7
+        silence_duration: float = 0.7,
+        max_chunk_duration: float = 3.0  # Force flush every N seconds even during speech
     ):
         self.device_name = device_name
         self.sample_rate = sample_rate
@@ -26,6 +27,7 @@ class AudioRecorder:
         self.on_chunk_ready = on_chunk_ready
         self.silence_threshold = silence_threshold
         self.silence_duration = silence_duration
+        self.max_chunk_duration = max_chunk_duration
         
         self.frames: list[np.ndarray] = []
         self.recording = False
@@ -35,6 +37,7 @@ class AudioRecorder:
         # VAD state
         self.last_voice_time = 0.0
         self.has_voice_activity = False
+        self.chunk_start_time = 0.0  # Track when current chunk started
         
         self._find_device()
 
@@ -78,12 +81,25 @@ class AudioRecorder:
                 # Voice detected
                 self.has_voice_activity = True
                 self.last_voice_time = current_time
-            elif self.has_voice_activity:
-                # Check if silence duration exceeded
+            
+            # Check for flush conditions
+            should_flush = False
+            chunk_elapsed = current_time - self.chunk_start_time
+            
+            # Condition 1: Silence after voice activity
+            if self.has_voice_activity and rms <= self.silence_threshold:
                 silence_elapsed = current_time - self.last_voice_time
                 if silence_elapsed >= self.silence_duration:
                     logger.info(f"Silence detected ({silence_elapsed:.2f}s), flushing buffer")
-                    self._flush_buffer()
+                    should_flush = True
+            
+            # Condition 2: Max duration exceeded (force flush during continuous speech)
+            if self.has_voice_activity and chunk_elapsed >= self.max_chunk_duration:
+                logger.info(f"Max duration ({chunk_elapsed:.1f}s), flushing buffer")
+                should_flush = True
+            
+            if should_flush:
+                self._flush_buffer()
 
     def _flush_buffer(self) -> None:
         """Extract current buffer and send for transcription."""
@@ -94,6 +110,7 @@ class AudioRecorder:
         audio = np.concatenate(self.frames, axis=0)
         self.frames = []
         self.has_voice_activity = False
+        self.chunk_start_time = time.time()  # Reset for next chunk
         
         # Flatten to mono
         if audio.ndim > 1:
@@ -106,8 +123,8 @@ class AudioRecorder:
         
         audio = audio.astype(np.float32)
         
-        # Only send if meaningful audio (>0.3s)
-        if len(audio) / 16000 > 0.3:
+        # Only send if meaningful audio (>0.5s to avoid hallucination)
+        if len(audio) / 16000 > 0.5:
             logger.debug(f"Flushing {len(audio) / 16000:.2f}s audio chunk")
             # Call the callback in a separate thread to not block audio
             threading.Thread(target=self.on_chunk_ready, args=(audio,), daemon=True).start()
@@ -119,6 +136,7 @@ class AudioRecorder:
             self.recording = True
             self.has_voice_activity = False
             self.last_voice_time = time.time()
+            self.chunk_start_time = time.time()  # Start timer for max duration
         
         try:
             self.stream = sd.InputStream(

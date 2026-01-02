@@ -14,6 +14,7 @@ class VADConfig:
     enabled: bool = True
     silence_threshold: float = 0.01
     silence_duration: float = 0.7
+    max_chunk_duration: float = 3.0
 
 @dataclass
 class AudioConfig:
