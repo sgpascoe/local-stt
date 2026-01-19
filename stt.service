@@ -1,17 +1,20 @@
 [Unit]
 Description=Local Speech-To-Text Daemon
-After=network.target sound.target graphical-session.target
+After=network.target sound.target graphical-session.target pulseaudio.service pipewire.service
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 -m stt.main
+ExecStartPre=/bin/sleep 20
+ExecStart="/home/cove-mint/Cursor-Projects/Local Speech To Text/.venv/bin/python" -m stt.main
 WorkingDirectory=/home/cove-mint/Cursor-Projects/Local Speech To Text
 Environment=PYTHONUNBUFFERED=1
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=/home/cove-mint/.Xauthority
-Restart=always
-RestartSec=3
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment="LD_LIBRARY_PATH=/home/cove-mint/Cursor-Projects/Local Speech To Text/.venv/lib/python3.11/site-packages/nvidia/cudnn/lib:/home/cove-mint/Cursor-Projects/Local Speech To Text/.venv/lib/python3.11/site-packages/nvidia/cublas/lib:/home/cove-mint/Cursor-Projects/Local Speech To Text/.venv/lib/python3.11/site-packages/nvidia/cuda_runtime/lib"
+Restart=on-failure
+RestartSec=10
 
 [Install]
 WantedBy=graphical-session.target

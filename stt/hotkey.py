@@ -14,6 +14,7 @@ class HotkeyManager:
         self.on_trigger = on_trigger
         self.listener: Optional[keyboard.Listener] = None
         self.is_recording = False
+        self.suppress_any_key = False
         
         self.target_key = self._resolve_target_key(config.keycode)
         if not self.target_key:
@@ -92,9 +93,9 @@ class HotkeyManager:
         try:
             if self._matches(key):
                 self._handle_trigger(pressed=True)
-            # Enter key stops recording if currently recording
-            elif self.is_recording and key == keyboard.Key.enter:
-                logger.info("Enter key pressed - stopping recording")
+            elif self.is_recording and not self.suppress_any_key:
+                # Any other key stops recording
+                logger.info(f"Key {key} pressed - stopping recording")
                 self.is_recording = False
                 self.on_trigger("stop")
         except Exception as e:

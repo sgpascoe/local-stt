@@ -38,7 +38,8 @@ class Transcriber:
                 audio_data, 
                 beam_size=getattr(self.config, 'beam_size', 5),
                 language=getattr(self.config, 'language', "en"),
-                vad_filter=getattr(self.config, 'vad_filter', True)
+                vad_filter=getattr(self.config, 'vad_filter', True),
+                initial_prompt=getattr(self.config, 'initial_prompt', None)
             )
             
             # Combine all segments into one string

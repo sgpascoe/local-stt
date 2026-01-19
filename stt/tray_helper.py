@@ -66,12 +66,18 @@ class TrayHelper:
         self.item_record.connect("activate", self._on_toggle_recording)
         self.menu.append(self.item_record)
         
+        self.item_autostart = Gtk.CheckMenuItem(label="Start on Boot")
+        self.item_autostart.connect("toggled", self._on_toggle_autostart)
+        self.menu.append(self.item_autostart)
+        
         self.menu.append(Gtk.SeparatorMenuItem())
         
         # Hotkey Label / Detector
         self.item_hotkey = Gtk.MenuItem(label="Hotkey: ???")
         self.item_hotkey.connect("activate", self._on_detect_hotkey)
         self.menu.append(self.item_hotkey)
+        
+        self.menu.append(Gtk.SeparatorMenuItem())
         
         self.menu.append(Gtk.SeparatorMenuItem())
         
@@ -140,12 +146,16 @@ class TrayHelper:
     def _on_toggle_enabled(self, widget):
         self._on_event("toggle_enabled", {"value": widget.get_active()})
 
+    def _on_toggle_autostart(self, widget):
+        self._on_event("toggle_autostart", {"value": widget.get_active()})
+
     def _on_toggle_recording(self, widget):
         self._on_event("toggle_recording")
 
     def _on_detect_hotkey(self, widget):
         self._on_event("detect_hotkey")
         widget.set_label("Listening...")
+
         
     def _on_quit(self, widget):
         self._on_event("quit")
@@ -159,14 +169,19 @@ class TrayHelper:
                 if "recording" in data: self.recording = data["recording"]
                 if "processing" in data: self.processing = data["processing"]
                 
+                if "autostart" in data:
+                    GLib.idle_add(self.item_autostart.set_active, data["autostart"])
+                
                 if "hotkey_label" in data:
                     GLib.idle_add(self.item_hotkey.set_label, f"Hotkey: {data['hotkey_label']}")
+
 
                 if "error" in data: pass # Handle visual error state if needed
                 
                 GLib.idle_add(self._update_ui)
             except Exception as e:
                 pass
+
 
 if __name__ == "__main__":
     # Handle SIGINT

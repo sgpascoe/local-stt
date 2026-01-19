@@ -46,8 +46,12 @@ class FloatingWindow(Gtk.Window):
                       geometry.y + (geometry.height - height)//2)
             self.set_size_request(width, height)
         else:
-            # Top right for REC
-            self.move(geometry.x + geometry.width - 220, geometry.y + 60)
+            # Top right for REC - adjust width for spaced letters
+            # Using a smaller fixed size and centering the label
+            self.move(geometry.x + geometry.width - 150, geometry.y + 60)
+            self.set_size_request(100, 42)
+            self.label.set_xalign(0.5)
+            self.label.set_yalign(0.5)
             
     def update_content(self, text, color_rgba):
         self.bg_color = color_rgba
@@ -271,7 +275,7 @@ class IndicatorManager:
         c = cmd.get("command")
         if c == "show_rec":
             for w in self.rec_windows:
-                w.update_content("🎤 REC", (0.9, 0.1, 0.1, 0.85))
+                w.update_content("R E C", (0.9, 0.1, 0.1, 0.85))
                 w.show_all()
             self.mouse_win.set_visible_enabled(True)
             self.dictation_win.set_visible_enabled(True)

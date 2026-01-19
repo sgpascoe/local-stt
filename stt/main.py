@@ -6,20 +6,6 @@ import threading
 import queue
 from pathlib import Path
 
-# Ensure nVidia libraries are found (common issue with pip-installed ctranslate2)
-try:
-    import site
-    site_packages = site.getsitepackages()[0]
-    nvidia_libs = os.path.join(site_packages, "nvidia")
-    if os.path.exists(nvidia_libs):
-        for lib in ["cudnn", "cublas", "cudart"]:
-            lib_path = os.path.join(nvidia_libs, lib, "lib")
-            if os.path.exists(lib_path):
-                current_ld = os.environ.get("LD_LIBRARY_PATH", "")
-                os.environ["LD_LIBRARY_PATH"] = f"{lib_path}:{current_ld}"
-except Exception:
-    pass
-
 from .config import load_config, setup_logging
 from .audio import AudioRecorder
 from .transcriber import Transcriber
@@ -45,6 +31,8 @@ class SttDaemon:
         
         # Audio with streaming callback
         vad = self.config.audio.vad
+        # Always use system default for stability if not specified or as requested
+        # 'default' in ALSA/Pulse follows Mint sound settings
         self.audio = AudioRecorder(
             self.config.audio.device, 
             self.config.audio.sample_rate,
@@ -73,6 +61,7 @@ class SttDaemon:
             on_toggle_recording=self.toggle_recording,
             on_toggle_enabled=self._on_toggle_enabled,
             on_detect_hotkey=self._on_detect_hotkey,
+            on_toggle_autostart=self._on_toggle_autostart,
             on_reload=self.reload_config
         )
         
@@ -89,31 +78,44 @@ class SttDaemon:
         self.queue = queue.Queue()
         self.worker_thread = threading.Thread(target=self._worker_loop, daemon=True)
         self.worker_thread.start()
+        
+        # Initial status push after starting tray
+        self._check_initial_autostart()
 
     def _worker_loop(self):
         """Dedicated thread for model loading and inference."""
-        self.logger.info("Worker thread started. Initializing model...")
-        try:
-            # Initialize model here to ensure CUDA context belongs to this thread
-            self.transcriber = Transcriber(self.config.transcriber)
-            self.logger.info("Model ready.")
-        except Exception as e:
-            self.logger.error(f"Failed to load model in worker: {e}")
-            self.tray.update_status(recording=False, processing=False, error=True)
-            return
-
+        self.logger.info("Worker thread started.")
+        
         while self.running:
+            if self.transcriber is None:
+                try:
+                    self.logger.info("Initializing model...")
+                    self.transcriber = Transcriber(self.config.transcriber)
+                    self.logger.info("Model ready.")
+                except Exception as e:
+                    self.logger.error(f"Failed to load model: {e}. Retrying in 30s...")
+                    self.tray.update_status(recording=False, processing=False, error=True)
+                    # Wait for 30s or until shutdown
+                    for _ in range(30):
+                        if not self.running: break
+                        time.sleep(1)
+                    continue
+
             try:
                 # Wait for audio buffer
                 audio = self.queue.get(timeout=1.0)
-                if audio is None: continue # Sentinel or timeout handling
+                if audio is None: continue
                 
                 self._process_transcription(audio)
                 self.queue.task_done()
             except queue.Empty:
                 continue
             except Exception as e:
-                self.logger.error(f"Worker error: {e}")
+                self.logger.error(f"Worker processing error: {e}")
+                # If it's a critical CUDA error, we might want to reload the model
+                if "CUDA" in str(e) or "cuBLAS" in str(e):
+                    self.logger.warning("Potential CUDA error detected, forcing model reload.")
+                    self.transcriber = None
 
     def _on_audio_chunk(self, audio_buffer):
         """Called by AudioRecorder when silence detected (streaming mode)."""
@@ -141,7 +143,16 @@ class SttDaemon:
 
                 self.logger.info(f"Injecting: '{text}'")
                 self.tray.update_status(recording=self.recording_state, processing=True)
-                self.injector.inject(text + " ")
+                
+                # Prevent simulated keys from stopping recording
+                self.hotkey.suppress_any_key = True
+                try:
+                    self.injector.inject(text + " ")
+                finally:
+                    # Give OS a moment to clear the event queue before unsuppressing
+                    time.sleep(0.05)
+                    self.hotkey.suppress_any_key = False
+                    
                 self.tray.update_status(recording=self.recording_state, processing=False)
             
         except Exception as e:
@@ -264,15 +275,35 @@ class SttDaemon:
         except Exception as e:
             self.logger.error(f"Failed to save config: {e}")
 
-    def _on_toggle_enabled(self, enabled: bool):
+
+    def _on_toggle_enabled(self, enabled):
         """Toggle enabled state."""
         self.enabled = enabled
-        self.logger.info(f"System {'enabled' if enabled else 'disabled'}")
         self.tray.update_enabled(enabled)
+        self.logger.info(f"STT Daemon {'Enabled' if enabled else 'Disabled'}")
         
         # If disabled while recording, stop immediately
         if not enabled and self.recording_state:
             self.toggle_recording()
+
+    def _on_toggle_autostart(self, enabled):
+        """Handle 'Start on Boot' toggle from tray."""
+        try:
+            cmd = "enable" if enabled else "disable"
+            subprocess.run(["systemctl", "--user", cmd, "stt"], check=True)
+            self.logger.info(f"Autostart {'Enabled' if enabled else 'Disabled'}")
+        except Exception as e:
+            self.logger.error(f"Failed to toggle autostart: {e}")
+
+    def _check_initial_autostart(self):
+        """Check if systemd service is currently enabled and update tray."""
+        try:
+            res = subprocess.run(["systemctl", "--user", "is-enabled", "stt"], 
+                               capture_output=True, text=True)
+            enabled = (res.stdout.strip() == "enabled")
+            self.tray.update_autostart(enabled)
+        except Exception:
+            pass
 
     def _on_hotkey_trigger(self, action: str):
         if not self.enabled:
