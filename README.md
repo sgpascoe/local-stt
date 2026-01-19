@@ -17,7 +17,7 @@ A high-accuracy, system-wide speech-to-text daemon for Linux (Mint, Ubuntu, Fedo
 pip install -r requirements.txt
 
 # Run the interactive setup wizard
-# This scans your hardware (VRAM/CPU) and creates your config.yaml
+# This scans your hardware (VRAM/CPU), recommends and HELPS DOWNLOAD the best model.
 python setup.py
 
 # Run the daemon

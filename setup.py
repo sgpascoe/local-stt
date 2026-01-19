@@ -29,12 +29,12 @@ def main():
     print(f"Recommended for you: {hw['recommended_model']}")
     use_rec = input("Use recommendation? (Y/n): ")
     if use_rec.lower() == 'n':
-        print("\nAvailable Models (approx VRAM req):")
-        print("1. tiny.en (~1GB)")
-        print("2. base.en (~1GB)")
-        print("3. small.en (~2GB)")
-        print("4. medium.en (~5GB)")
-        print("5. large-v3-turbo (~10GB) [Recommended for 4090/5090]")
+        print("\nAvailable Models (approx. download size):")
+        print("1. tiny.en (~75MB)")
+        print("2. base.en (~140MB)")
+        print("3. small.en (~460MB)")
+        print("4. medium.en (~1.5GB)")
+        print("5. large-v3-turbo (~1.5GB) [Recommended for your hardware]")
         choice = input("Select (1-5): ")
         models = {
             "1": "Systran/faster-whisper-tiny.en",
@@ -65,8 +65,33 @@ def main():
     except ValueError:
         selected_audio = "auto"
 
+    # Model Download
+    print("\n[3/4] Model Download")
+    print(f"The system will now verify/download the selected model: {selected_model}")
+    print("Note: This may take several minutes depending on your internet speed.")
+    
+    do_download = input("Start download/verification now? (Y/n): ")
+    if do_download.lower() != 'n':
+        try:
+            from faster_whisper import WhisperModel
+            import os
+            
+            # Use CPU for download to avoid CUDA dependencies during setup
+            # This will download and cache the model in ~/.cache/huggingface/hub
+            print(f"Downloading {selected_model}...")
+            # We don't need to keep the object, just trigger the download
+            WhisperModel(selected_model, device="cpu", compute_type="int8")
+            print("Model download/verification complete!")
+        except ImportError:
+            print("Error: faster-whisper not installed. Skipping download (will happen at runtime).")
+        except Exception as e:
+            print(f"Model download encountered an issue: {e}")
+            print("The system will try again when you start the service.")
+    else:
+        print("Skipping download. The model will be downloaded automatically when you first start the system.")
+
     # Final Config Generation
-    print("\n[3/3] Generating config.yaml...")
+    print("\n[4/4] Generating config.yaml...")
     config = {
         "hotkey": {
             "keycode": "F14",
