@@ -25,10 +25,32 @@ def check_dependencies():
             missing.append(dep)
             
     if missing:
-        print("\nWarning: Some system tools are missing. Please install them:")
-        print(f"  Ubuntu/Mint: sudo apt install {' '.join(missing)}")
-        print(f"  Arch: sudo pacman -S {' '.join(missing)}")
-        print(f"  Fedora: sudo dnf install {' '.join(missing)}")
+        print("\nWarning: Some system tools are missing.")
+        install = input(f"Would you like me to try and install {' '.join(missing)} automatically? (Y/n): ")
+        if install.lower() != 'n':
+            pkg_manager = None
+            if shutil.which("apt"):
+                pkg_manager = "apt"
+                cmd = ["sudo", "apt", "update", "&&", "sudo", "apt", "install", "-y"] + missing
+            elif shutil.which("pacman"):
+                pkg_manager = "pacman"
+                cmd = ["sudo", "pacman", "-Sy", "--noconfirm"] + missing
+            elif shutil.which("dnf"):
+                pkg_manager = "dnf"
+                cmd = ["sudo", "dnf", "install", "-y"] + missing
+                
+            if pkg_manager:
+                print(f"Installing missing tools via {pkg_manager}...")
+                try:
+                    # pkg_manager commands might need shell=True for '&&' in apt
+                    cmd_str = " ".join(cmd)
+                    subprocess.run(cmd_str, shell=True, check=True)
+                    print("Installation successful!")
+                except Exception as e:
+                    print(f"Failed to install tools: {e}")
+                    print("Please install them manually using the appropriate package manager for your system.")
+            else:
+                print("Could not detect a supported package manager (apt, pacman, dnf). Please install tools manually.")
     else:
         print(" All system dependencies satisfied.")
 
