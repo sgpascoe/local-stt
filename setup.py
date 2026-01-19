@@ -1,8 +1,36 @@
 #!/usr/bin/env python3
 import sys
 import yaml
+import os
+import shutil
 from pathlib import Path
 from stt.utils.discovery import discover_hardware
+def check_dependencies():
+    """Check for required system binaries."""
+    print("\n--- System Dependency Check ---")
+    session_type = os.environ.get("XDG_SESSION_TYPE", "").lower()
+    
+    deps = ["ffmpeg"]
+    if session_type == "wayland":
+        deps.append("wtype")
+    else:
+        deps.append("xdotool")
+        
+    missing = []
+    for dep in deps:
+        if shutil.which(dep):
+            print(f" [V] {dep} found.")
+        else:
+            print(f" [X] {dep} NOT FOUND.")
+            missing.append(dep)
+            
+    if missing:
+        print("\nWarning: Some system tools are missing. Please install them:")
+        print(f"  Ubuntu/Mint: sudo apt install {' '.join(missing)}")
+        print(f"  Arch: sudo pacman -S {' '.join(missing)}")
+        print(f"  Fedora: sudo dnf install {' '.join(missing)}")
+    else:
+        print(" All system dependencies satisfied.")
 
 def main():
     print("=== Local Speech-To-Text Setup Wizard ===\n")
@@ -10,13 +38,15 @@ def main():
     BASE_DIR = Path(__file__).parent
     CONFIG_PATH = BASE_DIR / "config.yaml"
     
+    check_dependencies()
+    
     if CONFIG_PATH.exists():
-        resp = input(f"Config already exists at {CONFIG_PATH}. Overwrite? (y/N): ")
+        resp = input(f"\nConfig already exists at {CONFIG_PATH}. Overwrite? (y/N): ")
         if resp.lower() != 'y':
             print("Setup cancelled.")
             return
 
-    print("Discovering hardware...")
+    print("\nDiscovering hardware...")
     hw = discover_hardware()
     
     print(f"\nHardware Found:")
@@ -25,22 +55,22 @@ def main():
     print(f" - Device: {hw['device']}")
     
     # Model Selection
-    print("\n[1/3] Model Selection")
+    print("\n[1/4] Model Selection")
     print(f"Recommended for you: {hw['recommended_model']}")
     use_rec = input("Use recommendation? (Y/n): ")
     if use_rec.lower() == 'n':
         print("\nAvailable Models (approx. download size):")
-        print("1. tiny.en (~75MB)")
-        print("2. base.en (~140MB)")
-        print("3. small.en (~460MB)")
-        print("4. medium.en (~1.5GB)")
-        print("5. large-v3-turbo (~1.5GB) [Recommended for your hardware]")
+        print("1. base.en (~140MB) - Lowest quality, very fast")
+        print("2. small.en (~460MB) - Good for most systems")
+        print("3. medium.en (~1.5GB) - High accuracy")
+        print("4. large-v3 (~1.5GB) - Maximum accuracy (X11 only)")
+        print("5. large-v3-turbo (~1.5GB) - Maximum speed + accuracy [Best for 3090/4090/5090]")
         choice = input("Select (1-5): ")
         models = {
-            "1": "Systran/faster-whisper-tiny.en",
-            "2": "Systran/faster-whisper-base.en",
-            "3": "Systran/faster-whisper-small.en",
-            "4": "Systran/faster-whisper-medium.en",
+            "1": "Systran/faster-whisper-base.en",
+            "2": "Systran/faster-whisper-small.en",
+            "3": "Systran/faster-whisper-medium.en",
+            "4": "Systran/faster-whisper-large-v3",
             "5": "deepdml/faster-whisper-large-v3-turbo-ct2"
         }
         selected_model = models.get(choice, hw['recommended_model'])

@@ -47,15 +47,20 @@ def get_audio_devices() -> List[Dict[str, Any]]:
 
 def recommend_model(vram_gb: float) -> str:
     """Recommend a Whisper model based on VRAM."""
-    if vram_gb >= 10.0:
+    if vram_gb >= 12.0:
+        # High end cards (3090/4090/5090)
         return "deepdml/faster-whisper-large-v3-turbo-ct2"
-    elif vram_gb >= 5.0:
+    elif vram_gb >= 6.0:
+        # Mid-high end
         return "Systran/faster-whisper-large-v3"
-    elif vram_gb >= 3.0:
+    elif vram_gb >= 3.5:
+        # Mid range
         return "Systran/faster-whisper-medium.en"
     elif vram_gb >= 1.5:
+        # Low range
         return "Systran/faster-whisper-small.en"
     else:
+        # Very low VRAM or CPU-only
         return "Systran/faster-whisper-base.en"
 
 def discover_hardware() -> Dict[str, Any]:
