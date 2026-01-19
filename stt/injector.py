@@ -3,6 +3,8 @@ import subprocess
 import time
 import os
 import shutil
+from pynput.keyboard import Controller
+keyboard_controller = Controller()
 
 logger = logging.getLogger("stt.injector")
 
@@ -24,10 +26,13 @@ class TextInjector:
             elif shutil.which("ydotool"):
                 return "ydotool"
             else:
-                logger.warning("Wayland detected but no Wayland-native tools found. Trying xdotool (might fail).")
-                return "xdotool"
+                logger.debug("Wayland detected but no native tools found, falling back to pynput.")
+                return "pynput"
         else:
-            return "xdotool"
+            if shutil.which("xdotool"):
+                return "xdotool"
+            else:
+                return "pynput"
 
     def inject(self, text: str) -> None:
         """Inject text into the active window."""
@@ -43,6 +48,8 @@ class TextInjector:
                 self._inject_ydotool(text)
             elif self.backend == "xdotool":
                 self._inject_xdotool(text)
+            elif self.backend == "pynput":
+                self._inject_pynput(text)
             else:
                 logger.error(f"Unknown backend: {self.backend}")
         except Exception as e:
@@ -96,3 +103,7 @@ class TextInjector:
         # Run xdotool in script mode (-)
         script = "\n".join(script_lines) + "\n"
         subprocess.run(["xdotool", "-"], input=script.encode(), check=True)
+
+    def _inject_pynput(self, text: str) -> None:
+        """Fallback injection using pynput (cross-platform Linux)."""
+        keyboard_controller.type(text)

@@ -1,13 +1,14 @@
 # Local Speech-To-Text
 
-A high-accuracy, system-wide speech-to-text daemon for Linux using local GPU inference.
+A high-accuracy, system-wide speech-to-text daemon for Linux (Mint, Ubuntu, Fedora, Arch, etc.) using local GPU/CPU inference.
 
 ## Features
 
-- **Toggle hotkey**: Press custom key to start/stop recording
-- **High accuracy**: Uses cutting-edge Whisper models on RTX 5090
-- **System-wide**: Types transcribed text into any focused application
-- **Privacy-first**: 100% local processing, no cloud APIs
+- **Toggle hotkey**: Press custom key to start/stop recording (Keyboard & Mouse click supported).
+- **Universal Linux**: Hardware-aware setup automatically recommends the best Whisper model based on your VRAM.
+- **High accuracy**: Uses `faster-whisper` for near-instant transcription.
+- **System-wide**: Types transcribed text into any focused application.
+- **Privacy-first**: 100% local processing, no cloud APIs.
 
 ## Quick Start
 
@@ -15,8 +16,9 @@ A high-accuracy, system-wide speech-to-text daemon for Linux using local GPU inf
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure your settings
-cp config.example.yaml config.yaml
+# Run the interactive setup wizard
+# This scans your hardware (VRAM/CPU) and creates your config.yaml
+python setup.py
 
 # Run the daemon
 python -m stt.main
