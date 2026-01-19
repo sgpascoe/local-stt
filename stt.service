@@ -5,7 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStartPre=/bin/sleep 20
+ExecStartPre=/bin/sleep 5
 ExecStart="/home/cove-mint/Cursor-Projects/Local Speech To Text/.venv/bin/python" -m stt.main
 WorkingDirectory=/home/cove-mint/Cursor-Projects/Local Speech To Text
 Environment=PYTHONUNBUFFERED=1

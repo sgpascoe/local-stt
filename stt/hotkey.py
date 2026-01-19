@@ -1,6 +1,6 @@
 import logging
 from typing import Callable, Optional, Union
-from pynput import keyboard
+from pynput import keyboard, mouse
 from .config import HotkeyConfig
 
 logger = logging.getLogger("stt.hotkey")
@@ -13,6 +13,7 @@ class HotkeyManager:
         self.config = config
         self.on_trigger = on_trigger
         self.listener: Optional[keyboard.Listener] = None
+        self.mouse_listener: Optional[mouse.Listener] = None
         self.is_recording = False
         self.suppress_any_key = False
         
@@ -58,7 +59,7 @@ class HotkeyManager:
         return None
 
     def start(self) -> None:
-        """Start global keyboard listener."""
+        """Start global keyboard and mouse listeners."""
         logger.info(f"Starting hotkey listener for {self.config.keycode}...")
         try:
             self.listener = keyboard.Listener(
@@ -66,15 +67,24 @@ class HotkeyManager:
                 on_release=self._on_release
             )
             self.listener.start()
-            logger.info("Hotkey listener started successfully.")
+            
+            self.mouse_listener = mouse.Listener(
+                on_click=self._on_click
+            )
+            self.mouse_listener.start()
+            
+            logger.info("Hotkey and Mouse listeners started successfully.")
         except Exception as e:
-            logger.error(f"Failed to start hotkey listener: {e}")
+            logger.error(f"Failed to start listeners: {e}")
 
     def stop(self) -> None:
-        """Stop listener."""
+        """Stop listeners."""
         if self.listener:
             self.listener.stop()
             self.listener = None
+        if self.mouse_listener:
+            self.mouse_listener.stop()
+            self.mouse_listener = None
 
     def _matches(self, key):
         # logger.debug(f"Checking match: {key} (vk={getattr(key, 'vk', None)}) vs target={self.target_key}")
@@ -107,6 +117,12 @@ class HotkeyManager:
                 self._handle_trigger(pressed=False)
         except Exception as e:
             logger.error(f"Error in key release handler: {e}")
+
+    def _on_click(self, x, y, button, pressed):
+        if pressed and self.is_recording and not self.suppress_any_key:
+            logger.info(f"Mouse button {button} clicked at ({x}, {y}) - stopping recording")
+            self.is_recording = False
+            self.on_trigger("stop")
 
     def _handle_trigger(self, pressed: bool) -> None:
         if self.config.mode == "push":

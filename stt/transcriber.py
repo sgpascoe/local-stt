@@ -1,4 +1,5 @@
 import logging
+from typing import Optional
 import numpy as np
 from faster_whisper import WhisperModel
 
@@ -24,7 +25,7 @@ class Transcriber:
             logger.error(f"Failed to load faster-whisper model: {e}")
             raise e
 
-    def transcribe(self, audio_data):
+    def transcribe(self, audio_data, initial_prompt: Optional[str] = None):
         """
         Transcribe audio data (numpy array).
         """
@@ -39,7 +40,7 @@ class Transcriber:
                 beam_size=getattr(self.config, 'beam_size', 5),
                 language=getattr(self.config, 'language', "en"),
                 vad_filter=getattr(self.config, 'vad_filter', True),
-                initial_prompt=getattr(self.config, 'initial_prompt', None)
+                initial_prompt=initial_prompt or getattr(self.config, 'initial_prompt', None)
             )
             
             # Combine all segments into one string

@@ -83,6 +83,7 @@ class MouseIndicatorWindow(Gtk.Window):
         self.set_skip_taskbar_hint(True)
         self.set_accept_focus(False)
         self.visible_enabled = False
+        self.is_processing = False
         
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
@@ -104,6 +105,10 @@ class MouseIndicatorWindow(Gtk.Window):
             self.show_all()
         else:
             self.hide()
+
+    def set_processing(self, processing):
+        self.is_processing = processing
+        self.queue_draw()
 
     def _update_position(self):
         if not self.visible_enabled: return True
@@ -129,7 +134,12 @@ class MouseIndicatorWindow(Gtk.Window):
         cr.arc(center_x, center_y, 6, 0, 2 * 3.14159)
         cr.fill()
         
-        cr.set_source_rgba(1.0, 0.0, 0.0, 1.0)
+        # Color: Red for recording, Orange for processing
+        if self.is_processing:
+            cr.set_source_rgba(1.0, 0.6, 0.0, 1.0) # Orange
+        else:
+            cr.set_source_rgba(1.0, 0.0, 0.0, 1.0) # Red
+            
         cr.arc(center_x, center_y, 4.5, 0, 2 * 3.14159)
         cr.fill()
         
@@ -278,13 +288,19 @@ class IndicatorManager:
                 w.update_content("R E C", (0.9, 0.1, 0.1, 0.85))
                 w.show_all()
             self.mouse_win.set_visible_enabled(True)
+            self.mouse_win.set_processing(False)
             self.dictation_win.set_visible_enabled(True)
             
         elif c == "hide_rec":
             for w in self.rec_windows:
                 w.hide()
             self.mouse_win.set_visible_enabled(False)
+            self.mouse_win.set_processing(False)
             self.dictation_win.set_visible_enabled(False)
+            
+        elif c == "set_processing":
+            enabled = cmd.get("enabled", False)
+            self.mouse_win.set_processing(enabled)
             
         elif c == "show_message":
             text = cmd.get("text", "")

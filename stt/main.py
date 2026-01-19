@@ -73,6 +73,7 @@ class SttDaemon:
         self.recording_state = False
         self.enabled = True
         self.streaming_stop_event = threading.Event()
+        self.transcription_context = "" # Rolling buffer for context-aware transcription
         
         # Processing Queue & Worker
         self.queue = queue.Queue()
@@ -129,15 +130,18 @@ class SttDaemon:
                 return
 
             self.logger.info("Transcribing...")
-            text = self.transcriber.transcribe(audio_buffer)
+            # Use rolling context as initial prompt for better punctuation/continuity
+            text = self.transcriber.transcribe(audio_buffer, initial_prompt=self.transcription_context)
             
             if text:
                 # Hallucination Filter: Whisper Tiny/Large sometimes outputs 'you' or 'you.' 
-                # for noise/silence on short clips.
-                # segments = self.audio.frames # Not really accessible like this, but we can check duration
+                # or noise/silence/short breathing on short clips.
                 clean_text = text.lower().strip(" .?!")
-                if clean_text == "you" and len(audio_buffer) / self.config.audio.sample_rate < 1.0:
-                    self.logger.info("Hallucination filtered: 'you'")
+                hallucinations = ["you", "i don't know", "thank you", "thanks for watching", "bye"]
+                
+                # Filter if it's just a hallucination and audio is short
+                if clean_text in hallucinations and len(audio_buffer) / self.config.audio.sample_rate < 1.5:
+                    self.logger.info(f"Hallucination filtered: '{clean_text}'")
                     self.tray.update_status(recording=self.recording_state, processing=False)
                     return # Use return instead of continue to exit this function
 
@@ -148,6 +152,8 @@ class SttDaemon:
                 self.hotkey.suppress_any_key = True
                 try:
                     self.injector.inject(text + " ")
+                    # Update context buffer (keep last ~150 chars for balance)
+                    self.transcription_context = (self.transcription_context + " " + text).strip()[-150:]
                 finally:
                     # Give OS a moment to clear the event queue before unsuppressing
                     time.sleep(0.05)
@@ -155,9 +161,16 @@ class SttDaemon:
                     
                 self.tray.update_status(recording=self.recording_state, processing=False)
             
+            # Hide indicator ONLY after final chunk processing is complete
+            if not self.recording_state:
+                self.indicator.set_processing(False) # Reset color
+                self.indicator.hide()
+            
         except Exception as e:
             self.logger.error(f"Error processing audio: {e}")
             self.tray.update_status(recording=False, processing=False, error=True)
+            self.indicator.set_processing(False)
+            self.indicator.hide() # Ensure it hides on error too
             time.sleep(2)
         finally:
             if not self.recording_state: 
@@ -315,6 +328,10 @@ class SttDaemon:
             self.hotkey.set_recording_state(True)
             self.tray.update_status(recording=True, processing=False)
             self.indicator.show()  # Show visual indicator
+            
+            # Reset context when starting a NEW manual session (not already recording)
+            self.transcription_context = "" 
+            
             if self.config.feedback.beep_on_start:
                  print("\a", end="", flush=True)
             self.audio.start()
@@ -329,7 +346,8 @@ class SttDaemon:
             self.hotkey.set_recording_state(False)
             self.streaming_stop_event.set()  # Stop preview loop
             self.tray.update_status(recording=False, processing=True)
-            self.indicator.hide()  # Hide visual indicator
+            self.indicator.set_processing(True) # Turn dot orange while transcribing final chunk
+            # self.indicator.hide()  # MOVED: Now hidden in _process_transcription after final chunk
             if self.config.feedback.beep_on_stop:
                  print("\a", end="", flush=True)
             
@@ -349,7 +367,8 @@ class SttDaemon:
                 # Need at least 0.5s of audio for meaningful transcription
                 if len(audio_data) / 16000 > 0.5:
                     if hasattr(self, 'transcriber') and self.transcriber:
-                        text = self.transcriber.transcribe(audio_data)
+                        # Sync preview with the same context as final transcription
+                        text = self.transcriber.transcribe(audio_data, initial_prompt=self.transcription_context)
                         if text:
                             self.indicator.update_dictation(text)
             except Exception as e:

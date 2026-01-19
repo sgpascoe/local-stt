@@ -48,6 +48,10 @@ class RecordingIndicator:
         """Hide recording indicator."""
         self._send_command({"command": "hide_rec"})
         
+    def set_processing(self, enabled: bool):
+        """Set processing state (changes dot color)."""
+        self._send_command({"command": "set_processing", "enabled": enabled})
+        
     def show_message(self, text: str, duration: float = 0):
         """
         Show a large OSD message.
