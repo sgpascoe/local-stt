@@ -18,15 +18,15 @@ class VADConfig:
 
 @dataclass
 class AudioConfig:
-    device: str
+    device: str # index or name or "auto"
     sample_rate: int
     channels: int
     vad: Optional[VADConfig] = None
 
 @dataclass
 class TranscriberConfig:
-    model: str
-    device: str
+    model: str # model name or "auto"
+    device: str # "cuda", "cpu", or "auto"
     beam_size: int
     vad_filter: bool
     language: str

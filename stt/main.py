@@ -13,6 +13,7 @@ from .hotkey import HotkeyManager
 from .injector import TextInjector
 from .tray import TrayManager
 from .indicator import RecordingIndicator
+from .utils.discovery import discover_hardware
 from pynput import keyboard
 import yaml
 
@@ -28,6 +29,9 @@ class SttDaemon:
         self.config = load_config(CONFIG_PATH)
         setup_logging(self.config.logging)
         self.logger = logging.getLogger("stt.main")
+
+        # Resolve "auto" configuration
+        self._resolve_auto_config()
         
         # Audio with streaming callback
         vad = self.config.audio.vad
@@ -385,6 +389,31 @@ class SttDaemon:
             self.queue.put(audio_buffer)
         except Exception as e:
             self.logger.error(f"Error collecting audio: {e}")
+
+    def _resolve_auto_config(self):
+        """Resolve any 'auto' configuration values using hardware discovery."""
+        if self.config.transcriber.model == "auto" or \
+           self.config.transcriber.device == "auto" or \
+           self.config.audio.device == "auto":
+            
+            self.logger.info("Auto-configuration detected, discovering hardware...")
+            hw = discover_hardware()
+            
+            if self.config.transcriber.model == "auto":
+                self.config.transcriber.model = hw["recommended_model"]
+                self.logger.info(f"Auto-selected model: {self.config.transcriber.model}")
+                
+            if self.config.transcriber.device == "auto":
+                self.config.transcriber.device = hw["device"]
+                self.logger.info(f"Auto-selected transcriber device: {self.config.transcriber.device}")
+                
+            if self.config.audio.device == "auto":
+                if hw["default_audio"]:
+                    self.config.audio.device = hw["default_audio"]["name"]
+                    self.logger.info(f"Auto-selected audio device: {self.config.audio.device}")
+                else:
+                    self.logger.warning("Auto-audio requested but no input devices found!")
+                    self.config.audio.device = "default"
 
     def reload_config(self):
         self.logger.info("Reloading config (not fully implemented for worker yet)...")
